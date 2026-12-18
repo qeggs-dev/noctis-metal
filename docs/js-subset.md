@@ -1,6 +1,6 @@
-# JavaScript 子集（NOCTIS Baremetal 0.1.0）
+# JavaScript 子集与 os.* 进程 API（NOCTIS Baremetal 0.2.0）
 
-这是从零写在 freestanding C 里的 **JavaScript 子集**，不是完整 ECMAScript。它足以在裸机上写循环、分支、递归函数与字符串输出。
+从 0.2.0 起 [user/js.c](../user/js.c) 的 JS 运行时在 **ring 3 的用户地址空间**中运行；内核不执行 JS。每个进程启动一份全新的运行时状态（`js_init` → `js_run(root_js)`），运行 [programs/init.js](../programs/init.js) 后退出。
 
 ## 语法
 
@@ -24,82 +24,85 @@ rel        := add (('<'|'<='|'>'|'>=') add)*
 add        := mul (('+'|'-') mul)*
 mul        := unary (('*'|'/'|'%') unary)*
 unary      := ('-'|'!') unary | primary
-primary    := NUMBER | STRING | IDENT | IDENT '(' args? ')' | 'true' | 'false' | 'null' | '(' expr ')'
+primary    := NUMBER | STRING | true | false | null | dotted | '(' expr ')'
+dotted     := IDENT ('.' IDENT)* ('(' args? ')')?
 ~~~
 
-- 分号是**必需**的语句终止符；注释支持 `// …` 与 `/* … */`。
-- 词法上允许单/双引号字符串，转义 `\n \t \r \\ \" \'`。
-- `+` 在任一操作数为字符串时做字符串拼接（数字/bool 会转文本）；否则做整数加法。
-- `===`/`!==` 是 `==`/`!=` 的别名，不做类型区分。`null` 与 `undefined` 相等。
-- `&&` / `||` 短路并返回操作数本身（真值规则：0、空串、false、null、undefined 为假）。
-- 一元 `-` 与 `!`；没有 `++`/`--`、三元、`typeof`、`for`、`switch`、对象、数组、闭包、类、异常。
-- `const` 与 `let` 没有块级作用域差异（统一函数作用域）；`const` 不强制只读。
-- 仅支持 **32 位有符号整数**（没有 IEEE-754 浮点）。`/` 向零截断，除零是运行时错误。`%` 为 C 风格余数。
-- 函数最多 4 个参数、24 层调用；递归可用（函数声明在解析时登记）；没有函数表达式、闭包、默认参数、箭头函数。
-- 顶层 `let/const/var/function` 在多个 REPL 输入之间**持久**。函数内的局部变量在调用帧退出后消失。
-- 变量必须在当前帧声明后才能用；未声明读取/在函数里给未声明变量赋值报 `ReferenceError`。顶层给新名字直接赋值会创建全局（像非严格 JS）。
-- 返回值：无 `return` 或函数末尾自然结束 → `undefined`。
+- 分号必需；支持 `//` 与 `/* */` 注释；字符串可用单/双引号（`\n \t \r \\ \" \'` 转义）。
+- `+` 在任一操作数为字符串时做字符串拼接（数字/bool 自动转文本），否则 32 位整数加法。
+- `===`/`!==` 是 `==`/`!=` 的别名；`null` 与 `undefined` 相等。`&&`/`||` 短路并返回操作数本身。
+- 数字是 **32 位有符号整数**，没有浮点；`/` 向零截断；除零报错；`%` 为 C 风格余数。
+- 函数最多 4 个参数、24 层调用，可递归；函数声明在解析时登记（有 hoisting），没有闭包/函数表达式/箭头函数/默认参数。
+- 顶层和函数内变量都走同一套线性帧；块作用域被简化为函数作用域；`const` 不强制只读。读取未声明变量报 `ReferenceError`；函数里给未声明名赋值报错；顶层给新名字直接赋值会创建全局（非严格 JS）。
+- 只有上面列出的语句/表达式：没有 `++`/`--`、三元、`typeof`、`for`、`switch`、数组/对象字面量、`try/catch`、类、模块、Promise/async。
+- **点号调用**：`dotted` 只用于内建 `os.*`（也允许对用户函数名写多点，但解析后只是普通函数名找不到）。`os` 不是对象，`os.args` 必须带 `()` 调用；不能把 `os.getpid` 当值传递。
 
 ## 内建
 
-| 名称 | 行为 |
+| 名称 | 说明 |
 |---|---|
-| `print(...args)` | 把各参数用单个空格分隔写到 VGA 文本屏、COM1 串口与 QEMU debugcon，末尾换行；数字为十进制，字符串原样，bool 为 `true/false`，null/undefined 字面量 |
+| `print(...args)` | 各参数用一个空格分隔写到 VGA + COM1 + debugcon，换行。字符串原样，数字十进制，bool `true/false`，null/undefined 字面量 |
+| `os.getpid()` | 当前 PID（整数） |
+| `os.getppid()` | 父 PID；根进程是 0 |
+| `os.args()` | 本进程启动时的参数串；根进程为 `''`，子进程由 `spawn` 设置（最多 63 字节） |
+| §os.spawn(argsString)§ | 用一个新的 4 MiB 用户地址空间和空 JS 状态创建子进程，从 §_start§ 重新开始并运行同一个 §init.js§；返回子 PID，失败返回 -1。数字会转成字符串；其他类型报 TypeError；请总是传字符串 |
+| `os.wait(pid)` | 等待给定子进程；已退出则回收并返回退出码，否则阻塞并切换调度。非自己的子进程 → -1 |
+| `os.yield()` | 协作式让出；返回 0 |
+| `os.exit(code)` | 结束当前进程并记录退出码；不返回 |
+| `os.peek(addr)` | 在用户态解引用 `*(int*)addr` 并返回整数；用于页保护负测。地址不在本进程用户大页内会触发 #PF，进程被内核杀，退出码 139 |
 
-没有 `console`、`Math`、`Date`、`JSON` 等内建对象。
+没有 `console`、`Math`、`Date`、`JSON` 等内建对象，也没有文件/网络 API。
 
-## REPL
+## 进程/退出码约定（内核层）
 
-串口 COM1 上等待输入，提示符 `njs> `（输入行在整行读完后再回显；每条命令间请等待下一个提示符，否则模拟 UART 的 16 字节 FIFO 可能溢出）。
+- PID 1 = 内核启动的根进程（`os.args()==''`）。
+- `os.spawn('worker:alpha')` 之类的子进程在 [init.js](../programs/init.js) 开头的分支里根据 `os.args()` 决定行为。
+- 正常 `os.exit(n)` 的 `n` 作为父进程 `os.wait` 返回值。用户态 CPU 异常（页错误 [#PF] / 一般保护 [#GP]）由内核 `fault_dispatch` 处理：只杀当前进程并把退出码记为 **139**，不视为 syscall exit。
+- 所有进程退出且没有就绪进程时内核 `kernel_finish(last code)` 停机并打印 last exit code。若没有 READY 但有人 WAITING，则打印 deadlock 并停住。
 
-- `help`：打印一行帮助。
-- `demo`：重跑内嵌演示。
-- `quit` 或 `halt` 或 `exit`：写 QEMU isa-debug-exit 0x10；没有该设备时 CPU `hlt`。
-- 其它任何非空行：交给 `js_run`。语法/运行时错误打印 `! …`，REPL 继续。
-
-## 演示与示例
-
-启动时自动执行：
-
-~~~js
-let total = 0;
-let i = 1;
-while (i <= 10) { total = total + i; i = i + 1; }
-print('sum(1..10) =', total);
-
-function fib(n) { if (n < 2) { return n; } return fib(n - 1) + fib(n - 2); }
-print('fib(10) =', fib(10));
-print('javascript on bare metal:', 6 * 7 === 42, 'NOCTIS ' + 'Baremetal');
-~~~
-
-输出：
-
-~~~text
-sum(1..10) = 55
-fib(10) = 55
-javascript on bare metal: true NOCTIS Baremetal
-~~~
-
-更多可输入：
+## 根程序 [programs/init.js](../programs/init.js)
 
 ~~~js
-let fact = 1; let n = 5; while (n > 1) { fact = fact * n; n = n - 1; } print('5! =', fact);
-function gcd(a, b) { while (b !== 0) { let t = b; b = a % b; a = t; } return a; } print('gcd(48, 18) =', gcd(48, 18));
-print('quote ' + '"' + ' inside');
-let hi = 'NOCTIS'; print(hi + 7); print(7 + hi);   // 两边都会做字符串拼接
+let who = os.args();
+if (who === '') {
+  print('root: hello from ring3, pid=' + os.getpid() + ' ppid=' + os.getppid());
+  let a = os.spawn('worker:alpha');
+  let b = os.spawn('worker:beta');
+  print('root: spawned child pids ' + a + ' and ' + b);
+  let bad = os.spawn('worker:bad');
+  print('root: spawned bad child ' + bad);
+  os.yield();
+  print('root: back after yield');
+  let ra = os.wait(a);
+  print('root: child ' + a + ' exit=' + ra);
+  let rb = os.wait(b);
+  print('root: child ' + b + ' exit=' + rb);
+  let rbad = os.wait(bad);
+  print('root: child ' + bad + ' exit=' + rbad);
+  print('root: all children reaped; goodbye');
+  os.exit(7);
+} else if (who === 'worker:bad') {
+  print('bad: pid=' + os.getpid() + ' in ring3, trying to read kernel address 65536');
+  let x = os.peek(65536);
+  print('bad: UNEXPECTED kernel memory read=' + x);
+  os.exit(1);
+} else if (who === 'worker:alpha') { /* ... sum 1..5; os.exit(11) */ }
+else if (who === 'worker:beta') { /* os.yield(); os.exit(22) */ }
 ~~~
 
-已知简化：`let hi` 的变量名在多次 REPL 行里不能重复声明成不同类型（会覆盖同一槽）；不能写 `let a=1,b=2;`（每次只能一个名字）。
+（完整可运行版本见文件；文件名与输出以那里为准。）
 
-## 资源上限（静态池）
+实际 QEMU 中的顺序：root(1) spawn → alpha(2) 打印 sum=15 并 exit 11 → beta(3) yield → bad(4) `os.peek(65536)` 触发 #PF 被杀 exit 139 → root 恢复 → wait(2)=11 → beta 恢复并 exit 22 → wait(3)=22 → wait(4)=139 → root exit 7 → kernel all exited，QEMU exit 33。
 
-| 项 | 上限 | 超限行为 |
+## 资源上限（每进程静态池，无 GC）
+
+| 项 | 上限 | 超限 |
 |---|---|---|
-| 源码区 `code` | 20,000 字节（累计） | `Error: code arena exhausted` |
-| 字符串堆 `heap` | 48,000 字节（累计，不回收） | `Error: string heap exhausted` |
-| AST 节点 | 1,400 | `Error: AST pool exhausted` |
-| 函数 | 40 | `Error: function pool exhausted` |
-| 调用帧 / 每帧变量 | 24 / 40 | RangeError / Error |
-| 执行步 | 2,000,000 每 `js_run` | `Error: execution step limit exceeded` |
+| code arena | 20,000 B | `Error: code arena exhausted` |
+| string heap | 48,000 B | `Error: string heap exhausted` |
+| AST nodes | 1,400 | `Error: AST pool exhausted` |
+| functions | 40 | `Error: function pool exhausted` |
+| frames / locals per frame | 24 / 40 | RangeError / Error |
+| execution steps per `js_run` | 2,000,000 | `Error: execution step limit exceeded` |
 
-没有 GC：跨 REPL 行字符串/节点会累积，空间用完后只能重启系统。
+这些池在用户进程的 .bss 里；每个进程独立、从零开始。没有动态分配和 GC，也没有 JS 异常/回收/超时抢占（执行步上限是解释器计数，不是定时器）。当前 `root_js` 只 `js_run` 一次，没有跨 REPL 的持久状态。

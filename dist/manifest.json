@@ -1,16 +1,23 @@
 {
   "name": "NOCTIS Baremetal",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "image": "dist/noctis-metal.img",
   "bytes": 1474560,
   "bootSectorBytes": 512,
-  "kernelBytes": 14272,
+  "kernelBytes": 24240,
+  "userImageBytes": 15012,
   "loadAddress": "0x10000",
+  "userBase": "0x40000000",
   "protectedMode": 32,
-  "sha256": "913a14f50425cbd95adc615fb506bf3ff8a09808f95ff3053f574ae308e281f2",
-  "symbols": {
-    "jsRuntime": "kernel/js.c",
-    "entry": "kernel/start.c",
-    "boot": "boot/boot.asm"
-  }
+  "sha256": "081fc0c7dadf5327a2789451a1f57bd18e56e78000f73082c5b4ba43ba957566",
+  "features": [
+    "ring3",
+    "paging-4mib-pse",
+    "int80-syscalls",
+    "cooperative-processes",
+    "os.spawn",
+    "os.wait",
+    "os.yield",
+    "os.exit"
+  ]
 }

@@ -1,27 +1,27 @@
 
-  NOCTIS BARE METAL / 0.1.0
-  JavaScript-native x86 kernel  |  32-bit protected mode  |  BIOS boot
-  driver boundary: no disk, no NIC. JS runtime: C, no libc.
+  NOCTIS BARE METAL / 0.2.0  - user mode
+  ring-3 JavaScript processes on x86  |  BIOS -> protected mode
+  syscalls: int 0x80; paging: 4MiB PSE; scheduler: cooperative
 
-[boot] NOCTIS JS runtime starting embedded demo...
-sum(1..10) = 55
-fib(10) = 55
-javascript on bare metal: true NOCTIS Baremetal
-[boot] demo ok. interactive JS REPL ready on COM1.
+[kernel] GDT/TSS ready: user code 0x1B, user data 0x23
+[kernel] paging enabled (4MiB PSE, kernel supervisor-only)
+[kernel] launching root JS program (programs/init.js) in ring 3 as pid 1
+[kernel] first int 0x80 syscall from ring3: nr=8 (CS=0x1b)
+root: hello from ring3, pid=1 ppid=0
+root: spawned child pids 2 and 3
+root: spawned bad child 4
+alpha: pid=2 ppid=1
+alpha: sum=15
+beta: pid=3 ppid=1
+beta: yielding now
+bad: pid=4 in ring3, trying to read kernel address 65536
 
-njs> 
-print('REPL>', 6 * 7);
-REPL> 42
+[kernel] user fault: killed pid 4 at eip=0x400000cc cr2=0x00010000 (exit 139)
+root: back after yield
+root: child 2 exit=11
+beta: resumed and exiting
+root: child 3 exit=22
+root: child 4 exit=139
+root: all children reaped; goodbye
 
-njs> 
-let x = 5; x = x + 1; print('x =', x);
-x = 6
-
-njs> 
-function sq(n) { return n * n; } print('sq(9) =', sq(9));
-sq(9) = 81
-
-njs> 
-quit
-
-[ NOCTIS halted. QEMU debug-exit 0x10; real hardware: CPU parked. ]
+[kernel] all user processes exited; system halted. last exit code: 7
