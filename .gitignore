@@ -1,0 +1,10 @@
+build/
+.tmp/
+*.log
+!dist/qemu-serial.log
+*.ppm
+node_modules/
+coverage/
+.DS_Store
+Thumbs.db
+*.pid

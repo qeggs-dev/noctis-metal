@@ -1,0 +1,27 @@
+
+  NOCTIS BARE METAL / 0.1.0
+  JavaScript-native x86 kernel  |  32-bit protected mode  |  BIOS boot
+  driver boundary: no disk, no NIC. JS runtime: C, no libc.
+
+[boot] NOCTIS JS runtime starting embedded demo...
+sum(1..10) = 55
+fib(10) = 55
+javascript on bare metal: true NOCTIS Baremetal
+[boot] demo ok. interactive JS REPL ready on COM1.
+
+njs> 
+print('REPL>', 6 * 7);
+REPL> 42
+
+njs> 
+let x = 5; x = x + 1; print('x =', x);
+x = 6
+
+njs> 
+function sq(n) { return n * n; } print('sq(9) =', sq(9));
+sq(9) = 81
+
+njs> 
+quit
+
+[ NOCTIS halted. QEMU debug-exit 0x10; real hardware: CPU parked. ]

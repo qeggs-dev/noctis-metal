@@ -1,0 +1,30 @@
+{
+  "name": "noctis-metal",
+  "version": "0.1.0",
+  "description": "NOCTIS Baremetal — a real BIOS-bootable 32-bit x86 JavaScript-native OS kernel.",
+  "type": "module",
+  "bin": {
+    "noctis": "bin/noctis.js"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node tools/verify.mjs",
+    "verify": "node tools/verify.mjs",
+    "qemu": "node tools/qemu-test.mjs"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "author": "Qeggs",
+  "license": "MIT",
+  "private": false,
+  "keywords": [
+    "operating-system",
+    "javascript",
+    "bare-metal",
+    "x86",
+    "bootloader",
+    "kernel",
+    "qemu"
+  ]
+}
